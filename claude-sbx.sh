@@ -13,14 +13,16 @@ usage() {
 Usage: $(basename "$0") <command>
 
 Commands:
-  start              Create sandbox, install tools, copy host config, apply egress policy
+  start              Create sandbox, install Claude Code, apply egress policy
   stop               Destroy sandbox
   shell              Drop into bash inside the sandbox
-  run                Launch Claude Code inside the sandbox (cd /workspace first)
+  run                Launch Claude Code inside the sandbox (cd \$WORKSPACE_HOST first)
+  wrap               Summarize workspace state after an agent session (for host-side follow-up)
   reload-allowlist   Re-apply config/allowlist.txt to sbx policy
   status             Show sandbox + policy state
 
-Config:      config/config.sh  (override in config/config.local.sh)
+Briefs:      briefs/*.md              (templates to paste into the agent)
+Config:      config/config.sh         (override in config/config.local.sh)
 Allowlist:   config/allowlist.txt
 Packages:    config/packages.txt
 EOF
@@ -405,6 +407,115 @@ cmd_status() {
   sbx policy ls 2>&1 || true
 }
 
+#############################################
+# State handoff: report workspace state for host-side follow-up
+#############################################
+_find_repos() {
+  local repos=()
+  if [ -d "$WORKSPACE_HOST/.git" ]; then
+    repos+=("$WORKSPACE_HOST")
+  fi
+  while IFS= read -r -d '' git_dir; do
+    repos+=("$(dirname "$git_dir")")
+  done < <(find "$WORKSPACE_HOST" -mindepth 2 -maxdepth 2 -name ".git" -type d -print0 2>/dev/null)
+  printf '%s\n' "${repos[@]}"
+}
+
+_report_repo() {
+  local repo="$1"
+  local rel="${repo#$WORKSPACE_HOST/}"
+  [ "$rel" = "$repo" ] && rel="$(basename "$repo")"
+
+  local branch default_base base
+  branch="$(git -C "$repo" rev-parse --abbrev-ref HEAD 2>/dev/null || echo '<detached>')"
+
+  # Figure out a reasonable base to diff against (origin/<branch> if tracked,
+  # else main, else master). Empty string means "skip the diff section."
+  base=""
+  if git -C "$repo" rev-parse --verify --quiet "origin/${branch}" >/dev/null 2>&1; then
+    base="origin/${branch}"
+  elif git -C "$repo" rev-parse --verify --quiet "origin/main" >/dev/null 2>&1; then
+    base="origin/main"
+  elif git -C "$repo" rev-parse --verify --quiet "main" >/dev/null 2>&1; then
+    base="main"
+  elif git -C "$repo" rev-parse --verify --quiet "master" >/dev/null 2>&1; then
+    base="master"
+  fi
+
+  echo "================================================================="
+  echo "repo:   ${rel}"
+  echo "path:   ${repo}"
+  echo "branch: ${branch}"
+  [ -n "$base" ] && echo "base:   ${base}"
+  echo "================================================================="
+  echo ""
+  echo "--- working tree (uncommitted) ---"
+  git -C "$repo" status -s || true
+  echo ""
+
+  if [ -n "$base" ]; then
+    local ahead
+    ahead="$(git -C "$repo" rev-list --count "${base}..HEAD" 2>/dev/null || echo 0)"
+    if [ "$ahead" -gt 0 ]; then
+      echo "--- commits since ${base} (${ahead}) ---"
+      git -C "$repo" log --oneline "${base}..HEAD" || true
+      echo ""
+      echo "--- diff stat since ${base} ---"
+      git -C "$repo" diff --stat "${base}...HEAD" || true
+      echo ""
+    fi
+  fi
+
+  if [ -f "${repo}/SBX-REPORT.md" ]; then
+    echo "--- SBX-REPORT.md ---"
+    cat "${repo}/SBX-REPORT.md"
+    echo ""
+  else
+    echo "(no SBX-REPORT.md at repo root -- agent didn't leave a summary)"
+    echo ""
+  fi
+}
+
+cmd_wrap() {
+  if [ ! -d "$WORKSPACE_HOST" ]; then
+    die "workspace not found: ${WORKSPACE_HOST}"
+  fi
+
+  local repos
+  mapfile -t repos < <(_find_repos)
+  if [ ${#repos[@]} -eq 0 ]; then
+    warn "no git repos found at depth<=1 under ${WORKSPACE_HOST}"
+    return 0
+  fi
+
+  echo ""
+  echo "######  claude-sbx wrap  ######"
+  echo "workspace: ${WORKSPACE_HOST}"
+  echo "repos:     ${#repos[@]}"
+  echo ""
+
+  for repo in "${repos[@]}"; do
+    _report_repo "$repo"
+  done
+
+  cat <<EOF
+######  host-side next steps  ######
+
+Review the diff, then commit with intent. Typical flow:
+  cd <repo>
+  git diff
+  # run formatters/linters now (host):
+  #   make format, ruff format, prettier --write, etc.
+  git add -p
+  git commit -m "..."
+  git push
+  gh pr create ...
+
+Tear down when done:
+  $(basename "$0") stop
+EOF
+}
+
 main() {
   local cmd="${1:-}"
   [ -n "${1:-}" ] && shift
@@ -413,6 +524,7 @@ main() {
     stop)              cmd_stop "$@" ;;
     shell)             cmd_shell "$@" ;;
     run)               cmd_run "$@" ;;
+    wrap)              cmd_wrap "$@" ;;
     reload-allowlist)  cmd_reload_allowlist "$@" ;;
     status)            cmd_status "$@" ;;
     ""|-h|--help)      usage ;;

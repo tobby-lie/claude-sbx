@@ -10,10 +10,20 @@ Run Claude Code inside a Docker [`sbx`](https://docs.docker.com/reference/cli/do
 
 ## How it works
 
-- `sbx create shell <workspace-dir>` creates a microVM with `<workspace-dir>` bind-mounted at `/workspace`
-- Agent commits land on host in real time via the bind-mount — **no GitHub auth needed inside the sandbox**. Host handles `git push` and `gh pr create` afterward using its existing auth
+- `sbx create shell <workspace-dir>` creates a microVM with `<workspace-dir>` bind-mounted at the same path inside the VM
+- Agent edits land on host in real time via the bind-mount — **no GitHub auth needed inside the sandbox**. Host handles `git push` and `gh pr create` afterward using its existing auth
 - `sbx policy` applies the allowlist as L7 HTTP filtering
-- `~/.claude` and (optionally) your Obsidian vault are copy-ins (sbx can't bind-mount arbitrary additional paths, so we accept the compromise) — agent reads host-like config but any mutations stay inside the VM
+- Default start is deliberately minimal: just Claude Code + a near-vanilla Ubuntu image. The agent installs what it needs (`apt`, `pip`, `npm`) inside the sandbox. Formatters and linters run on host after the session, not inside the VM
+
+## The narrow slice
+
+The sandbox captures **substance work** — writing code, running tests, iterating on logic. Anything that touches shared state happens on the host with your eyes on it:
+
+- `git commit` / `git push` / `gh pr create` → host
+- `make format` / `ruff format` / `prettier --write` → host
+- Approving changes → host
+
+When the agent stops, `./claude-sbx.sh wrap` prints the workspace state and any `SBX-REPORT.md` the agent left, so you pick up the handoff cleanly.
 
 ## Prerequisites
 
@@ -53,7 +63,19 @@ git checkout -b tl/scp-1702-account-json-schema
 ./claude-sbx.sh start
 ```
 
-One command. Applies egress policy, creates the sandbox, installs Claude Code (pinned version for the auth paste-bug workaround), installs the tool belt (terraform, ruff, tflint, etc.), copies in `~/.claude` and the Obsidian vault, translates the memory path, trims MCP config.
+Applies egress policy, creates the sandbox, installs Claude Code (pinned to work around the `/login` paste bug), writes the non-secret env (`NO_PROXY`, `unset ANTHROPIC_API_KEY`) to `/etc/profile.d/claude-sbx.sh`. That's it.
+
+### Brief the agent
+
+Copy a brief from `briefs/` and paste it as the first message after `/effort max`:
+
+```bash
+./claude-sbx.sh run
+# first message:  /effort max
+# second message: <paste from briefs/handoff.md.example with SCOPE filled in>
+```
+
+The brief tells the agent the rules for this run (no commits, no formatters, leave `SBX-REPORT.md` at the end).
 
 ### Work in it
 
@@ -63,18 +85,37 @@ One command. Applies egress policy, creates the sandbox, installs Claude Code (p
 
 # or launch Claude Code directly with configured model + flags
 ./claude-sbx.sh run
-# first message to the agent: /effort max
 ```
 
-The agent's branch + commits land in `~/work/science-cloud` on your host in real time.
+Agent edits land in `~/work/<repo>` on host in real time.
+
+### Wrap the session (handoff to host)
+
+When the agent stops, ask the host for the state summary:
+
+```bash
+./claude-sbx.sh wrap
+```
+
+Prints, for every git repo under `$WORKSPACE_HOST`:
+
+- Current branch + any tracking base
+- `git status` (uncommitted changes)
+- Commits since base + diff stat
+- Contents of `SBX-REPORT.md` if the agent left one
+
+Use that as the input for your host-side pass: review, format, commit, push, PR.
 
 ### Push the work from host
 
-When the agent is done:
-
 ```bash
-cd ~/work/science-cloud
-git push origin tl/scp-1702-account-json-schema
+cd ~/work/<repo>
+# host-side: format, lint, review
+make format
+git diff
+git add -p
+git commit -m "..."
+git push
 gh pr create ...
 ```
 
@@ -94,23 +135,25 @@ One domain per line in `config/allowlist.txt`, `#` for comments. **GitHub is int
 
 ## Commands
 
-| Command            | What it does                                                  |
-| ------------------ | ------------------------------------------------------------- |
-| `start`            | Create sandbox, install tools, copy host config, apply policy |
-| `stop`             | Destroy sandbox                                               |
-| `shell`            | Drop into bash inside the sandbox                             |
-| `run`              | Launch Claude Code inside the sandbox                         |
-| `reload-allowlist` | Re-apply `config/allowlist.txt` to `sbx policy`               |
-| `status`           | Show sandbox + policy state                                   |
+| Command            | What it does                                             |
+| ------------------ | -------------------------------------------------------- |
+| `start`            | Create sandbox, install Claude Code, apply egress policy |
+| `stop`             | Destroy sandbox                                          |
+| `shell`            | Drop into bash inside the sandbox                        |
+| `run`              | Launch Claude Code inside the sandbox                    |
+| `wrap`             | Summarize workspace state for host-side follow-up        |
+| `reload-allowlist` | Re-apply `config/allowlist.txt` to `sbx policy`          |
+| `status`           | Show sandbox + policy state                              |
 
-## Config
+## Layout
 
-- `config/config.sh` — defaults (VM name, workspace path, mounts, Claude Code version, model, MCP set)
+- `config/config.sh` — defaults (VM name, workspace path, Claude Code version, model)
 - `config/config.local.sh` — .gitignored overrides, takes precedence
 - `config/allowlist.txt` — egress allowlist
-- `config/packages.txt` — apt/pip/npm tool belt
+- `config/packages.txt` — minimal apt/pip/npm list (agent installs more as needed)
+- `briefs/*.md` — agent brief templates (copy into the session as first message)
 
 ## Known limitations
 
-- `sbx` only bind-mounts one directory at VM create time (the `<path>` arg). Additional host paths are copy-ins, which is mutable inside the VM (host originals aren't touched — but the agent could write anywhere inside its copy)
-- Claude Code is pinned to `2.1.104` to work around the `/login` paste bug in newer versions. Remove the pin once [anthropics/claude-code#47669](https://github.com/anthropics/claude-code/issues/47669) ships a fix
+- `sbx` bind-mounts one directory at VM create time (the `<path>` arg) and has no `cp` subcommand. The orchestrator uses a `.claude-sbx-staging/` dir inside the workspace to get files into the VM (since it's visible at the same path on both sides).
+- Claude Code is pinned to `2.1.104` to work around the `/login` paste bug in newer versions. Override via `CLAUDE_CODE_PIN_VERSION` in `config.local.sh` if [anthropics/claude-code#47669](https://github.com/anthropics/claude-code/issues/47669) has a fix that suits you.
