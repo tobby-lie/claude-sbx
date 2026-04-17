@@ -15,8 +15,7 @@ Usage: $(basename "$0") <command>
 Commands:
   start              Provision Claude-ready sandbox (policy + VM + Claude Code + seed ~/.claude)
   stop               Destroy sandbox
-  shell              Drop into bash inside the sandbox
-  run                Launch Claude Code inside the sandbox (cd \$WORKSPACE_HOST first)
+  shell              Drop into bash inside the sandbox (launch claude yourself)
   sync-config        Re-copy ~/.claude + ~/.claude.json into the sandbox
   reload-allowlist   Re-apply config/allowlist.txt to sbx policy
   status             Show sandbox + policy state
@@ -77,8 +76,13 @@ _sbx_exec() {
 #############################################
 apply_policy() {
   log "applying egress policy from $ALLOWLIST_FILE"
-  sbx policy reset --force >/dev/null 2>&1 || true
-  sbx policy set-default deny-all
+  # Set default to deny-all. Errors "default policy is already set" on
+  # repeat runs -- safe to ignore; we only need deny-all to be the baseline.
+  # NOTE: we intentionally do NOT run `sbx policy reset --force` here -- it
+  # restarts the daemon and unsets the default, then every sbx command hangs
+  # on an interactive TUI. Reset manually + re-pick Locked Down if you need
+  # to wipe stale rules.
+  sbx policy set-default deny-all 2>/dev/null || true
 
   local domains=()
   while IFS= read -r line; do
@@ -109,19 +113,26 @@ ensure_workspace() {
 }
 
 #############################################
-# Claude Code install (pinned for paste-bug workaround)
+# Claude Code install
 #############################################
 install_claude_code() {
-  local pkg_dir="/tmp"
-  local pack_name="anthropic-ai-claude-code-${CLAUDE_CODE_PIN_VERSION}.tgz"
-  local tarball="${pkg_dir}/${pack_name}"
-
-  if [ ! -f "$tarball" ]; then
-    log "packing claude-code@${CLAUDE_CODE_PIN_VERSION} on host..."
-    (cd "$pkg_dir" && npm pack "@anthropic-ai/claude-code@${CLAUDE_CODE_PIN_VERSION}" >/dev/null)
+  local version="${CLAUDE_CODE_VERSION}"
+  if [ "$version" = "latest" ]; then
+    log "resolving latest claude-code version from npm..."
+    version=$(npm view @anthropic-ai/claude-code version 2>/dev/null)
+    [ -z "$version" ] && die "couldn't resolve latest claude-code version"
+    log "  → ${version}"
   fi
 
-  log "installing claude-code@${CLAUDE_CODE_PIN_VERSION} in sandbox..."
+  local pkg_dir="/tmp"
+  local tarball="${pkg_dir}/anthropic-ai-claude-code-${version}.tgz"
+
+  if [ ! -f "$tarball" ]; then
+    log "packing claude-code@${version} on host..."
+    (cd "$pkg_dir" && npm pack "@anthropic-ai/claude-code@${version}" >/dev/null)
+  fi
+
+  log "installing claude-code@${version} in sandbox..."
   local guest_tgz
   guest_tgz=$(_stage_file "$tarball")
   _sbx_exec -u root "$SANDBOX_NAME" -- bash -lc "
@@ -207,6 +218,7 @@ copy_host_config() {
 
   translate_memory_path
   trim_mcp
+  strip_hooks
 }
 
 #############################################
@@ -240,7 +252,11 @@ trim_mcp() {
     keep_json="[$(IFS=,; echo "${parts[*]}")]"
   fi
   log "trimming MCP servers (keeping: ${MCP_KEEP[*]:-none})"
-  _sbx_exec -u root "$SANDBOX_NAME" -- python3 - "$keep_json" <<'PY'
+
+  # Write the script to a file so _sbx_exec's retry loop has input to re-read.
+  # Stdin-via-heredoc gets consumed by the first attempt; retries would see empty input.
+  local script="${RUNTIME_DIR}/trim-mcp.py"
+  cat > "$script" <<'PY'
 import json, pathlib, sys
 keep = set(json.loads(sys.argv[1]))
 p = pathlib.Path('/home/agent/.claude.json')
@@ -252,6 +268,54 @@ data['mcpServers'] = {k: v for k, v in data.get('mcpServers', {}).items() if k i
 p.write_text(json.dumps(data, indent=2))
 print(f'  kept: {list(data["mcpServers"].keys())} (was: {before})')
 PY
+  local guest_script
+  guest_script=$(_stage_file "$script")
+
+  # Non-fatal: MCP trim is a nice-to-have. If it fails, the agent just sees
+  # some MCPs that can't reach their backends (loud but harmless). User can
+  # re-run sync-config later.
+  if ! _sbx_exec -u root "$SANDBOX_NAME" -- python3 "$guest_script" "$keep_json"; then
+    warn "MCP trim failed; continuing. Re-run 'sync-config' to retry."
+  fi
+}
+
+#############################################
+# Strip hooks from copied settings.json
+#############################################
+# Host hooks (stop-hook, pre-tool-use, etc.) are session-management plumbing
+# that assumes host paths + host git state. Inside the sbx they either fail
+# silently or (worse) emit systemMessages that Claude reads as new
+# instructions, producing infinite stop-restart loops. Strip them.
+strip_hooks() {
+  log "stripping hooks from copied settings.json..."
+  local script="${RUNTIME_DIR}/strip-hooks.py"
+  cat > "$script" <<'PY'
+import json, pathlib
+changed = False
+for name in ('settings.json', 'settings.local.json'):
+    p = pathlib.Path('/home/agent/.claude') / name
+    if not p.exists():
+        continue
+    try:
+        data = json.loads(p.read_text())
+    except Exception as e:
+        print(f'  {name}: parse failed, skipping ({e})'); continue
+    if 'hooks' in data:
+        removed = list(data['hooks'].keys())
+        del data['hooks']
+        p.write_text(json.dumps(data, indent=2))
+        print(f'  {name}: removed hooks ({removed})')
+        changed = True
+    else:
+        print(f'  {name}: no hooks to strip')
+if not changed:
+    print('  nothing changed')
+PY
+  local guest_script
+  guest_script=$(_stage_file "$script")
+  if ! _sbx_exec -u root "$SANDBOX_NAME" -- python3 "$guest_script"; then
+    warn "hook strip failed; continuing. Re-run 'sync-config' to retry."
+  fi
 }
 
 #############################################
@@ -271,7 +335,7 @@ cmd_start() {
     sbx create shell "$WORKSPACE_HOST" --name "$SANDBOX_NAME"
   fi
 
-  log "--- [3/5] install Claude Code ${CLAUDE_CODE_PIN_VERSION}"
+  log "--- [3/5] install Claude Code (${CLAUDE_CODE_VERSION})"
   install_claude_code
 
   log "--- [4/5] persistent env"
@@ -286,16 +350,18 @@ cmd_start() {
 
 Sandbox '${SANDBOX_NAME}' ready.
 
-  shell:  $(basename "$0") shell
-  run:    $(basename "$0") run
-  status: $(basename "$0") status
-  stop:   $(basename "$0") stop
+Enter the sandbox:
+  $(basename "$0") shell
+
+Inside, launch Claude (copy-paste):
+  cd ${WORKSPACE_HOST} && claude --model '${CLAUDE_MODEL}' ${CLAUDE_FLAGS}
 
 Workspace (bind-mounted, live on host): ${WORKSPACE_HOST}  <->  ${WORKSPACE_HOST} (same path inside VM)
 
-If you change ~/.claude on host and want it reflected inside:
-
-  $(basename "$0") sync-config
+Other ops:
+  $(basename "$0") sync-config       # refresh ~/.claude inside the VM
+  $(basename "$0") reload-allowlist  # re-apply egress policy
+  $(basename "$0") status / stop
 EOF
 }
 
@@ -313,21 +379,6 @@ cmd_shell() {
   require_tools
   sandbox_exists || die "sandbox '${SANDBOX_NAME}' not running. Run: $(basename "$0") start"
   exec sbx run "$SANDBOX_NAME"
-}
-
-cmd_run() {
-  require_tools
-  sandbox_exists || die "sandbox '${SANDBOX_NAME}' not running. Run: $(basename "$0") start"
-  cat <<EOF
-Launching Claude Code inside '${SANDBOX_NAME}'.
-Model: ${CLAUDE_MODEL}
-Flags: ${CLAUDE_FLAGS}
-
-Tip: first message should be "/effort max" for max capability.
-If nothing is cloned into ${WORKSPACE_HOST} yet, Claude will start in an empty /workspace.
-
-EOF
-  exec sbx run "$SANDBOX_NAME" -- bash -lc "cd '${WORKSPACE_HOST}' && exec claude --model '${CLAUDE_MODEL}' ${CLAUDE_FLAGS}"
 }
 
 cmd_reload_allowlist() {
@@ -358,7 +409,6 @@ main() {
     start)             cmd_start "$@" ;;
     stop)              cmd_stop "$@" ;;
     shell)             cmd_shell "$@" ;;
-    run)               cmd_run "$@" ;;
     reload-allowlist)  cmd_reload_allowlist "$@" ;;
     sync-config)       cmd_sync_config "$@" ;;
     status)            cmd_status "$@" ;;

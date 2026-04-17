@@ -64,11 +64,13 @@ If you change `~/.claude` on host and want the sandbox to pick it up mid-run:
 ### Work in it
 
 ```bash
-# drop into a bash shell
 ./claude-sbx.sh shell
+```
 
-# or launch Claude Code directly with configured model + flags
-./claude-sbx.sh run
+Inside, `start` prints the claude launch line — copy-paste:
+
+```bash
+cd $WORKSPACE_HOST && claude --model 'claude-opus-4-7[1m]' --dangerously-skip-permissions
 ```
 
 Agent edits land in `$WORKSPACE_HOST` on host in real time via the bind-mount. `git push` / `gh pr create` happen from host afterward (the sandbox has no GitHub auth).
@@ -93,8 +95,7 @@ One domain per line in `config/allowlist.txt`, `#` for comments. **GitHub is int
 | ------------------ | --------------------------------------------------------------------- |
 | `start`            | Provision Claude-ready sandbox (policy + VM + Claude Code + ~/.claude) |
 | `stop`             | Destroy sandbox                                                       |
-| `shell`            | Drop into bash inside the sandbox                                     |
-| `run`              | Launch Claude Code inside the sandbox                                 |
+| `shell`            | Drop into bash inside the sandbox (launch `claude` yourself)          |
 | `sync-config`      | Re-copy `~/.claude` + `~/.claude.json` into the sandbox               |
 | `reload-allowlist` | Re-apply `config/allowlist.txt` to `sbx policy`                       |
 | `status`           | Show sandbox + policy state                                           |
@@ -108,4 +109,4 @@ One domain per line in `config/allowlist.txt`, `#` for comments. **GitHub is int
 ## Known limitations
 
 - `sbx` bind-mounts one directory at VM create time (the `<path>` arg) and has no `cp` subcommand. The orchestrator uses a `.claude-sbx-staging/` dir inside the workspace to get files into the VM (since it's visible at the same path on both sides).
-- Claude Code is pinned to `2.1.104` to work around the `/login` paste bug in newer versions. Override via `CLAUDE_CODE_PIN_VERSION` in `config.local.sh` if [anthropics/claude-code#47669](https://github.com/anthropics/claude-code/issues/47669) has a fix that suits you.
+- `CLAUDE_CODE_VERSION` defaults to `latest` (resolved at install time). Pin in `config.local.sh` if you hit the `/login` paste bug or want reproducibility. See [anthropics/claude-code#47669](https://github.com/anthropics/claude-code/issues/47669).

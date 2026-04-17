@@ -26,11 +26,11 @@ COPY_TARGETS=(
 )
 
 # --- Claude Code version ---
-# Pinned for the /login paste-bug workaround. Issue anthropics/claude-code#47669
-# was closed 2026-04-16; unclear whether a fix shipped or it was duplicated.
-# Override in config.local.sh to try a newer version:
-#   CLAUDE_CODE_PIN_VERSION="2.1.110"
-CLAUDE_CODE_PIN_VERSION="2.1.104"
+# "latest" resolves to npm's latest tag at install time. Pin to a specific
+# version in config.local.sh if you hit the /login paste bug (fixed in newer
+# versions per anthropics/claude-code#47669) or want reproducibility:
+#   CLAUDE_CODE_VERSION="2.1.104"
+CLAUDE_CODE_VERSION="latest"
 
 # --- Launch config ---
 CLAUDE_MODEL="claude-opus-4-7[1m]"
