@@ -1,14 +1,12 @@
 # claude-sbx
 
-Run Claude Code inside a Docker [`sbx`](https://docs.docker.com/reference/cli/docker/sandbox/) microVM with an egress allowlist. Makes `--dangerously-skip-permissions` a lot less scary: the agent has a disposable VM to work in and a hostname allowlist limits what it can reach. On macOS and Windows.
+Run Claude Code inside a Docker [`sbx`](https://docs.docker.com/reference/cli/docker/sandbox/) microVM with an egress allowlist. Makes `--dangerously-skip-permissions` a lot less scary: the agent has a disposable VM to work in and a hostname allowlist limits what it can reach.
 
 ## Why
 
 - `--dangerously-skip-permissions` is useful — without it, alert fatigue kicks in and you end up approving everything anyway. With it and no isolation, the agent has pretty free rein on your machine. A VM closes that gap
 - Egress filtering reduces the exfiltration surface. The agent can reach the Anthropic API and whatever registries you explicitly allow, not arbitrary hosts
 - Disposable sandbox: if the agent wrecks it, rebuild. Host files aren't touched except through the one bind-mount you control
-
-Platform: requires Docker Desktop. Runs on macOS and Windows.
 
 ## How it works
 
@@ -19,7 +17,7 @@ Platform: requires Docker Desktop. Runs on macOS and Windows.
 
 ## Prerequisites
 
-- macOS or Windows, with Docker Desktop
+- Docker Desktop on macOS
 - `sbx` CLI:
   ```bash
   brew install docker/tap/sbx
@@ -115,5 +113,4 @@ One domain per line in `config/allowlist.txt`, `#` for comments. **GitHub is int
 ## Known limitations
 
 - `sbx` only bind-mounts one directory at VM create time (the `<path>` arg). Additional host paths are copy-ins, which is mutable inside the VM (host originals aren't touched — but the agent could write anywhere inside its copy)
-- The pinned Claude Code version (`2.1.104`) is a workaround for the paste bug in `/login` on newer versions. Once [anthropics/claude-code#47669](https://github.com/anthropics/claude-code/issues/47669) is resolved, remove the pin
-- No Linux support yet
+- Claude Code is pinned to `2.1.104` to work around the `/login` paste bug in newer versions. Remove the pin once [anthropics/claude-code#47669](https://github.com/anthropics/claude-code/issues/47669) ships a fix
