@@ -1,0 +1,21 @@
+# Minimal in-sandbox tool belt. Keep it tight: only what the AGENT needs
+# while implementing. Formatters/linters (ruff, shfmt, sqlfmt, tflint,
+# prettier) deliberately NOT here -- those run on host after the agent
+# is done, as part of the review/commit step.
+#
+# apt = system packages, pip = Python, npm = Node.
+
+[apt]
+make
+jq
+curl
+wget
+git
+python3
+python3-pip
+
+[pip]
+
+[npm]
+# Add per-project tools here. Kept empty by default so the tool isn't
+# tied to any one repo. Example (science-cloud): lat.md
