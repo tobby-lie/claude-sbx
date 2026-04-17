@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # claude-sbx -- run Claude Code inside a Docker sbx microVM with an egress allowlist.
-# Mirrors askldjd/claude-sandbox (Linux/KVM) for macOS + Windows.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

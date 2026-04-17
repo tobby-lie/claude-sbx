@@ -1,18 +1,14 @@
 # claude-sbx
 
-A macOS/Windows counterpart to [askldjd/claude-sandbox](https://github.com/askldjd/claude-sandbox), built on Docker [`sbx`](https://docs.docker.com/reference/cli/docker/sandbox/) instead of cloud-hypervisor + nftables. Same mental model, different plumbing.
-
-Runs Claude Code inside a microVM with an egress allowlist, so you can use `--dangerously-skip-permissions` without giving the agent full access to your machine.
+Run Claude Code inside a Docker [`sbx`](https://docs.docker.com/reference/cli/docker/sandbox/) microVM with an egress allowlist. Makes `--dangerously-skip-permissions` a lot less scary: the agent has a disposable VM to work in and a hostname allowlist limits what it can reach. On macOS and Windows.
 
 ## Why
 
-Same reasons as Alan's project (see his README for the full argument):
+- `--dangerously-skip-permissions` is useful — without it, alert fatigue kicks in and you end up approving everything anyway. With it and no isolation, the agent has pretty free rein on your machine. A VM closes that gap
+- Egress filtering reduces the exfiltration surface. The agent can reach the Anthropic API and whatever registries you explicitly allow, not arbitrary hosts
+- Disposable sandbox: if the agent wrecks it, rebuild. Host files aren't touched except through the one bind-mount you control
 
-- `--dangerously-skip-permissions` is much less scary inside a VM
-- Egress filtering reduces exfiltration surface
-- Disposable sandbox: if the agent wrecks it, rebuild
-
-Platform note: `sbx` runs on macOS and Windows. If you're on Linux with KVM, use Alan's version instead — it's the reference.
+Platform: requires Docker Desktop. Runs on macOS and Windows.
 
 ## How it works
 
@@ -118,10 +114,6 @@ One domain per line in `config/allowlist.txt`, `#` for comments. **GitHub is int
 
 ## Known limitations
 
-- sbx only bind-mounts one directory at VM create time (the `<path>` arg). Additional host paths are copy-ins, which is mutable inside the VM (host originals aren't touched — but the agent could write anywhere inside its copy)
+- `sbx` only bind-mounts one directory at VM create time (the `<path>` arg). Additional host paths are copy-ins, which is mutable inside the VM (host originals aren't touched — but the agent could write anywhere inside its copy)
 - The pinned Claude Code version (`2.1.104`) is a workaround for the paste bug in `/login` on newer versions. Once [anthropics/claude-code#47669](https://github.com/anthropics/claude-code/issues/47669) is resolved, remove the pin
-- No Linux support. Use [askldjd/claude-sandbox](https://github.com/askldjd/claude-sandbox)
-
-## Acknowledgements
-
-Design mirrors Alan Ning's [askldjd/claude-sandbox](https://github.com/askldjd/claude-sandbox) — the interface, the `config.sh` / `allowlist.txt` / subcommand layout, the read-only-ish host config pattern. His Linux-native version is the real reference; this is just a macOS translation.
+- No Linux support yet
