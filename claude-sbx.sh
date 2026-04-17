@@ -21,6 +21,10 @@ Commands:
   reload-allowlist   Re-apply config/allowlist.txt to sbx policy
   status             Show sandbox + policy state
 
+Optional (run after start when you need more than the minimal image):
+  install-tools      Install apt/pip/npm packages from config/packages.txt (+ terraform)
+  sync-config        Copy ~/.claude + ~/.claude.json + vault into the sandbox
+
 Briefs:      briefs/*.md              (templates to paste into the agent)
 Config:      config/config.sh         (override in config/config.local.sh)
 Allowlist:   config/allowlist.txt
@@ -357,8 +361,10 @@ Sandbox '${SANDBOX_NAME}' ready.
 Workspace (bind-mounted, live on host): ${WORKSPACE_HOST}  <->  ${WORKSPACE_HOST} (same path inside VM)
 
 Base Ubuntu image comes with git + curl + python3 + make + jq. If the agent
-needs terraform / ruff / etc., it can install them inside the sandbox as needed,
-or add them to config/packages.txt and re-run with FULL_SETUP=1.
+needs more, it can install in-sandbox, or you can run one of:
+
+  $(basename "$0") install-tools   # terraform + packages.txt
+  $(basename "$0") sync-config     # ~/.claude + vault copy-in
 EOF
 }
 
@@ -396,6 +402,20 @@ EOF
 cmd_reload_allowlist() {
   require_tools
   apply_policy
+}
+
+cmd_install_tools() {
+  require_tools
+  sandbox_exists || die "sandbox '${SANDBOX_NAME}' not running. Run: $(basename "$0") start"
+  install_tools
+  _stage_cleanup
+}
+
+cmd_sync_config() {
+  require_tools
+  sandbox_exists || die "sandbox '${SANDBOX_NAME}' not running. Run: $(basename "$0") start"
+  copy_host_config
+  _stage_cleanup
 }
 
 cmd_status() {
@@ -526,6 +546,8 @@ main() {
     run)               cmd_run "$@" ;;
     wrap)              cmd_wrap "$@" ;;
     reload-allowlist)  cmd_reload_allowlist "$@" ;;
+    install-tools)     cmd_install_tools "$@" ;;
+    sync-config)       cmd_sync_config "$@" ;;
     status)            cmd_status "$@" ;;
     ""|-h|--help)      usage ;;
     *)                 echo "Unknown command: $cmd" >&2; usage; exit 1 ;;

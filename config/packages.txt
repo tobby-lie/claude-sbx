@@ -17,4 +17,5 @@ python3-pip
 [pip]
 
 [npm]
-lat.md
+# Add per-project tools here. Kept empty by default so the tool isn't
+# tied to any one repo. Example (science-cloud): lat.md

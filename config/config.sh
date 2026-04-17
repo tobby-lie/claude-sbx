@@ -26,8 +26,10 @@ COPY_TARGETS=(
 )
 
 # --- Claude Code version ---
-# Pinned to work around the /login paste bug in 2.1.105+.
-# Remove pin once anthropics/claude-code#47669 ships a fix.
+# Pinned for the /login paste-bug workaround. Issue anthropics/claude-code#47669
+# was closed 2026-04-16; unclear whether a fix shipped or it was duplicated.
+# Override in config.local.sh to try a newer version:
+#   CLAUDE_CODE_PIN_VERSION="2.1.110"
 CLAUDE_CODE_PIN_VERSION="2.1.104"
 
 # --- Launch config ---

@@ -145,6 +145,13 @@ One domain per line in `config/allowlist.txt`, `#` for comments. **GitHub is int
 | `reload-allowlist` | Re-apply `config/allowlist.txt` to `sbx policy`          |
 | `status`           | Show sandbox + policy state                              |
 
+Optional (run after `start` only when you need more than the minimal image):
+
+| Command         | What it does                                                 |
+| --------------- | ------------------------------------------------------------ |
+| `install-tools` | Install `terraform` + apt/pip/npm packages from packages.txt |
+| `sync-config`   | Copy `~/.claude` + `~/.claude.json` + vault into the sandbox |
+
 ## Layout
 
 - `config/config.sh` — defaults (VM name, workspace path, Claude Code version, model)
