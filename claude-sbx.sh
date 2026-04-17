@@ -501,8 +501,12 @@ cmd_wrap() {
     die "workspace not found: ${WORKSPACE_HOST}"
   fi
 
-  local repos
-  mapfile -t repos < <(_find_repos)
+  # macOS ships bash 3.2, no `mapfile`. Use a plain while-read loop.
+  local repos=()
+  while IFS= read -r line; do
+    [ -n "$line" ] && repos+=("$line")
+  done < <(_find_repos)
+
   if [ ${#repos[@]} -eq 0 ]; then
     warn "no git repos found at depth<=1 under ${WORKSPACE_HOST}"
     return 0
