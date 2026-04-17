@@ -42,9 +42,9 @@ cp config/config.local.sh.example config/config.local.sh  # optional overrides
 ```bash
 mkdir -p ~/work
 cd ~/work
-git clone https://github.com/manifoldai/science-cloud.git   # uses host GitHub auth
-cd science-cloud
-git checkout -b tl/scp-1702-account-json-schema
+git clone <your repo>   # uses host GitHub auth
+cd <your repo>
+git checkout -b my-feature-branch
 ```
 
 ### Boot the sandbox
@@ -91,14 +91,14 @@ One domain per line in `config/allowlist.txt`, `#` for comments. **GitHub is int
 
 ## Commands
 
-| Command            | What it does                                                          |
-| ------------------ | --------------------------------------------------------------------- |
+| Command            | What it does                                                           |
+| ------------------ | ---------------------------------------------------------------------- |
 | `start`            | Provision Claude-ready sandbox (policy + VM + Claude Code + ~/.claude) |
-| `stop`             | Destroy sandbox                                                       |
-| `shell`            | Drop into bash inside the sandbox (launch `claude` yourself)          |
-| `sync-config`      | Re-copy `~/.claude` + `~/.claude.json` into the sandbox               |
-| `reload-allowlist` | Re-apply `config/allowlist.txt` to `sbx policy`                       |
-| `status`           | Show sandbox + policy state                                           |
+| `stop`             | Destroy sandbox                                                        |
+| `shell`            | Drop into bash inside the sandbox (launch `claude` yourself)           |
+| `sync-config`      | Re-copy `~/.claude` + `~/.claude.json` into the sandbox                |
+| `reload-allowlist` | Re-apply `config/allowlist.txt` to `sbx policy`                        |
+| `status`           | Show sandbox + policy state                                            |
 
 ## Layout
 

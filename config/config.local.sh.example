@@ -23,9 +23,10 @@
 # Only needed if you want auto-memory to work inside the VM.
 # Find your host-encoded path: `ls ~/.claude/projects/`
 # The guest-encoded path is derived from wherever the agent's cwd will be.
-# Example: if agent runs `claude` from /workspace/science-cloud inside the VM,
-# the guest encoded path is "-workspace-science-cloud".
+# Example: if your repo lives at /Users/you/Documents/my-project on host
+# and the agent runs claude from /Users/you/work/my-project inside the VM,
+# the two encoded paths become:
 #
-# HOST_MEMORY_ENCODED="-Users-tobbylie-Documents-science-cloud"
-# GUEST_MEMORY_ENCODED="-workspace-science-cloud"
+# HOST_MEMORY_ENCODED="-Users-you-Documents-my-project"
+# GUEST_MEMORY_ENCODED="-Users-you-work-my-project"
 
