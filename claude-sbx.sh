@@ -138,14 +138,17 @@ install_claude_code() {
 #############################################
 # Persistent env (non-secret only)
 #############################################
+# /etc/profile.d/*.sh is the canonical spot for bash -l login env on Linux --
+# guaranteed to be sourced by `sbx run ... bash -lc` in cmd_run / cmd_shell.
 install_persistent_env() {
-  log "writing /etc/sandbox-persistent.sh (non-secret)..."
-  _sbx_exec -u root "$SANDBOX_NAME" -- bash -c "cat > /etc/sandbox-persistent.sh <<'EOF'
+  log "writing /etc/profile.d/claude-sbx.sh (non-secret)..."
+  _sbx_exec -u root "$SANDBOX_NAME" -- bash -c "cat > /etc/profile.d/claude-sbx.sh <<'EOF'
 # non-secret sandbox env -- no tokens, no keys
 unset ANTHROPIC_API_KEY
 export NO_PROXY=\"localhost,127.0.0.1,::1,api.anthropic.com,auth.anthropic.com,claude.ai,statsig.anthropic.com,sentry.io\"
 export no_proxy=\$NO_PROXY
-EOF"
+EOF
+chmod +x /etc/profile.d/claude-sbx.sh"
 }
 
 #############################################
