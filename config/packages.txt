@@ -1,0 +1,20 @@
+# Tool belt installed inside the sandbox during `start`.
+# apt = system packages, pip = Python packages, npm = Node packages.
+# Custom URL installs (terraform, tflint, uv, shfmt) live in claude-sbx.sh
+
+[apt]
+make
+jq
+ripgrep
+unzip
+curl
+wget
+python3
+python3-pip
+python3-venv
+
+[pip]
+sqlfmt
+
+[npm]
+lat.md

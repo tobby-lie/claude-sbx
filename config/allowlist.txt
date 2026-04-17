@@ -1,0 +1,29 @@
+# claude-sbx egress allowlist
+# One domain per line. # for comments. Port 443 is appended automatically.
+#
+# GitHub is intentionally NOT here: the sandbox works against a bind-mounted
+# local clone, and git push + PR creation happen from host.
+#
+# After editing, apply with: ./claude-sbx.sh reload-allowlist
+
+# Anthropic / Claude Code core
+api.anthropic.com
+platform.claude.com
+claude.com
+statsig.anthropic.com
+sentry.io
+
+# Terraform
+registry.terraform.io
+releases.hashicorp.com
+
+# Python packages
+pypi.org
+files.pythonhosted.org
+
+# npm packages
+registry.npmjs.org
+
+# HTTP MCPs kept for implementation context
+mcp.notion.com
+mcp.atlassian.com

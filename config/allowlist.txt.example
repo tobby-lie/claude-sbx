@@ -1,0 +1,24 @@
+# claude-sbx egress allowlist
+# One domain per line. # for comments. Port 443 is appended automatically.
+
+# Anthropic / Claude Code core
+api.anthropic.com
+platform.claude.com
+claude.com
+statsig.anthropic.com
+sentry.io
+
+# Terraform (remove if not doing TF work)
+registry.terraform.io
+releases.hashicorp.com
+
+# Python packages
+pypi.org
+files.pythonhosted.org
+
+# npm packages
+registry.npmjs.org
+
+# HTTP MCPs (remove any you don't use)
+mcp.notion.com
+mcp.atlassian.com
