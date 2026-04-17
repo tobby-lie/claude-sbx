@@ -39,12 +39,45 @@ sandbox_exists() {
   sbx ls 2>/dev/null | awk 'NR>1 {print $1}' | grep -Fxq "$SANDBOX_NAME"
 }
 
+# sbx has no `cp` subcommand. sbx bind-mounts the workspace at the SAME path
+# inside the VM as on host, so copying into ${WORKSPACE_HOST}/.claude-sbx-staging/
+# makes the file visible inside the VM at the identical path.
+STAGING="${WORKSPACE_HOST}/.claude-sbx-staging"
+
+_stage_file() {
+  local src="$1"
+  mkdir -p "$STAGING"
+  local base
+  base="$(basename "$src")"
+  cp "$src" "$STAGING/$base"
+  echo "$STAGING/$base"
+}
+
+_stage_cleanup() {
+  rm -rf "$STAGING" 2>/dev/null || true
+}
+
+# sbx exec starts the container if stopped and appears to stop it again when
+# the command finishes. Back-to-back execs race each other. Wrap each exec
+# with a tiny settle + retry.
+_sbx_exec() {
+  local tries=0 max=4
+  while :; do
+    if sbx exec "$@"; then
+      return 0
+    fi
+    tries=$((tries + 1))
+    [ "$tries" -ge "$max" ] && return 1
+    sleep 3
+  done
+}
+
 #############################################
 # Egress policy
 #############################################
 apply_policy() {
   log "applying egress policy from $ALLOWLIST_FILE"
-  sbx policy reset >/dev/null 2>&1 || true
+  sbx policy reset --force >/dev/null 2>&1 || true
   sbx policy set-default deny-all
 
   local domains=()
@@ -52,7 +85,9 @@ apply_policy() {
     line="${line%%#*}"
     line="$(echo "$line" | tr -d '[:space:]')"
     [ -z "$line" ] && continue
-    domains+=("${line}:443")
+    # If the line already has a port suffix keep it as-is, otherwise leave
+    # unbounded (sbx: "optional port suffixes" -- no port = any port allowed).
+    domains+=("${line}")
   done < "$ALLOWLIST_FILE"
 
   if [ ${#domains[@]} -gt 0 ]; then
@@ -87,14 +122,17 @@ install_claude_code() {
   fi
 
   log "installing claude-code@${CLAUDE_CODE_PIN_VERSION} in sandbox..."
-  sbx cp "$tarball" "${SANDBOX_NAME}:/tmp/claude-code.tgz"
-  sbx exec "$SANDBOX_NAME" -- npm install -g /tmp/claude-code.tgz
-  sbx exec "$SANDBOX_NAME" -- bash -c '
+  local guest_tgz
+  guest_tgz=$(_stage_file "$tarball")
+  _sbx_exec -u root "$SANDBOX_NAME" -- bash -lc "
+    set -e
+    npm install -g '${guest_tgz}'
     rm -f /home/agent/.local/bin/claude 2>/dev/null || true
     mkdir -p /home/agent/.local/bin
     ln -sf /usr/local/share/npm-global/bin/claude /home/agent/.local/bin/claude 2>/dev/null || true
-  '
-  sbx exec "$SANDBOX_NAME" -- claude --version
+    chown -h agent:agent /home/agent/.local/bin/claude 2>/dev/null || true
+    claude --version
+  "
 }
 
 #############################################
@@ -102,7 +140,7 @@ install_claude_code() {
 #############################################
 install_persistent_env() {
   log "writing /etc/sandbox-persistent.sh (non-secret)..."
-  sbx exec "$SANDBOX_NAME" -- bash -c "cat > /etc/sandbox-persistent.sh <<'EOF'
+  _sbx_exec -u root "$SANDBOX_NAME" -- bash -c "cat > /etc/sandbox-persistent.sh <<'EOF'
 # non-secret sandbox env -- no tokens, no keys
 unset ANTHROPIC_API_KEY
 export NO_PROXY=\"localhost,127.0.0.1,::1,api.anthropic.com,auth.anthropic.com,claude.ai,statsig.anthropic.com,sentry.io\"
@@ -132,26 +170,9 @@ apt-get install -y -qq ${apt_pkgs}
 
 echo "[bootstrap] terraform 1.10.0..."
 if ! command -v terraform >/dev/null; then
+  apt-get install -y -qq unzip
   curl -fsSL -o /tmp/tf.zip https://releases.hashicorp.com/terraform/1.10.0/terraform_1.10.0_linux_amd64.zip
   unzip -o /tmp/tf.zip -d /usr/local/bin/ >/dev/null
-fi
-
-echo "[bootstrap] tflint..."
-if ! command -v tflint >/dev/null; then
-  curl -fsSL https://raw.githubusercontent.com/terraform-linters/tflint/master/install_linux.sh | bash >/dev/null
-fi
-
-echo "[bootstrap] uv + ruff..."
-if ! command -v uv >/dev/null; then
-  curl -LsSf https://astral.sh/uv/install.sh | sh >/dev/null
-fi
-. "\$HOME/.cargo/env" 2>/dev/null || . "\$HOME/.local/bin/env" 2>/dev/null || export PATH="\$HOME/.local/bin:\$PATH"
-uv tool install ruff >/dev/null 2>&1 || true
-
-echo "[bootstrap] shfmt..."
-if ! command -v shfmt >/dev/null; then
-  curl -fsSL -o /usr/local/bin/shfmt https://github.com/mvdan/sh/releases/latest/download/shfmt_v3.8.0_linux_amd64
-  chmod +x /usr/local/bin/shfmt
 fi
 
 echo "[bootstrap] pip packages: ${pip_pkgs:-(none)}..."
@@ -170,10 +191,10 @@ BOOTSTRAP
 }
 
 install_tools() {
-  local script
+  local script guest_script
   script=$(render_bootstrap)
-  sbx cp "$script" "${SANDBOX_NAME}:/tmp/bootstrap.sh"
-  sbx exec "$SANDBOX_NAME" -- bash /tmp/bootstrap.sh
+  guest_script=$(_stage_file "$script")
+  _sbx_exec -u root "$SANDBOX_NAME" -- bash "$guest_script"
 }
 
 #############################################
@@ -214,14 +235,15 @@ copy_host_config() {
       tar -czf "$tgz" -C "$parent" "$base"
     fi
 
-    log "copying $tag into sandbox..."
-    sbx cp "$tgz" "${SANDBOX_NAME}:/tmp/${tag}.tgz"
+    log "staging $tag into sandbox..."
+    local guest_tgz
+    guest_tgz=$(_stage_file "$tgz")
 
-    sbx exec "$SANDBOX_NAME" -- bash -c "
+    _sbx_exec -u root "$SANDBOX_NAME" -- bash -c "
       set -e
       mkdir -p \"\$(dirname '${guest_path}')\"
       rm -rf '${guest_path}'
-      tar -xzf /tmp/${tag}.tgz -C /tmp/
+      tar -xzf '${guest_tgz}' -C /tmp/
       if [ -e '/tmp/${base}' ]; then
         mv '/tmp/${base}' '${guest_path}'
       fi
@@ -243,7 +265,7 @@ translate_memory_path() {
     return 0
   fi
   log "translating memory: ${HOST_MEMORY_ENCODED} -> ${GUEST_MEMORY_ENCODED}"
-  sbx exec "$SANDBOX_NAME" -- bash -c "
+  _sbx_exec -u root "$SANDBOX_NAME" -- bash -c "
     set -e
     src=/home/agent/.claude/projects/${HOST_MEMORY_ENCODED}
     dst=/home/agent/.claude/projects/${GUEST_MEMORY_ENCODED}
@@ -262,7 +284,7 @@ fix_vault_memory_symlink() {
     return 0
   fi
   log "fixing vault memory symlink: ${VAULT_MEMORY_SYMLINK_SOURCE}"
-  sbx exec "$SANDBOX_NAME" -- bash -c "
+  _sbx_exec -u root "$SANDBOX_NAME" -- bash -c "
     rm -f '${VAULT_MEMORY_SYMLINK_SOURCE}'
     ln -s /home/agent/.claude/projects/${GUEST_MEMORY_ENCODED}/memory '${VAULT_MEMORY_SYMLINK_SOURCE}' 2>/dev/null || true
   "
@@ -279,7 +301,7 @@ trim_mcp() {
     keep_json="[$(IFS=,; echo "${parts[*]}")]"
   fi
   log "trimming MCP servers (keeping: ${MCP_KEEP[*]:-none})"
-  sbx exec "$SANDBOX_NAME" -- python3 - "$keep_json" <<'PY'
+  _sbx_exec -u root "$SANDBOX_NAME" -- python3 - "$keep_json" <<'PY'
 import json, pathlib, sys
 keep = set(json.loads(sys.argv[1]))
 p = pathlib.Path('/home/agent/.claude.json')
@@ -300,27 +322,23 @@ cmd_start() {
   require_tools
   ensure_workspace
 
-  log "--- [1/6] egress policy"
+  log "--- [1/4] egress policy"
   apply_policy
 
-  log "--- [2/6] create sandbox (workspace bind-mounted: ${WORKSPACE_HOST})"
+  log "--- [2/4] create sandbox (workspace bind-mounted: ${WORKSPACE_HOST})"
   if sandbox_exists; then
     log "sandbox '${SANDBOX_NAME}' already exists, skipping create"
   else
     sbx create shell "$WORKSPACE_HOST" --name "$SANDBOX_NAME"
   fi
 
-  log "--- [3/6] install Claude Code ${CLAUDE_CODE_PIN_VERSION}"
+  log "--- [3/4] install Claude Code ${CLAUDE_CODE_PIN_VERSION}"
   install_claude_code
 
-  log "--- [4/6] persistent env"
+  log "--- [4/4] persistent env"
   install_persistent_env
 
-  log "--- [5/6] bootstrap tool belt"
-  install_tools
-
-  log "--- [6/6] copy host config + vault"
-  copy_host_config
+  _stage_cleanup
 
   cat <<EOF
 
@@ -331,7 +349,11 @@ Sandbox '${SANDBOX_NAME}' ready.
   status: $(basename "$0") status
   stop:   $(basename "$0") stop
 
-Workspace (bind-mounted, live on host): ${WORKSPACE_HOST}  <->  /workspace
+Workspace (bind-mounted, live on host): ${WORKSPACE_HOST}  <->  ${WORKSPACE_HOST} (same path inside VM)
+
+Base Ubuntu image comes with git + curl + python3 + make + jq. If the agent
+needs terraform / ruff / etc., it can install them inside the sandbox as needed,
+or add them to config/packages.txt and re-run with FULL_SETUP=1.
 EOF
 }
 
@@ -363,7 +385,7 @@ Tip: first message should be "/effort max" for max capability.
 If nothing is cloned into ${WORKSPACE_HOST} yet, Claude will start in an empty /workspace.
 
 EOF
-  exec sbx run "$SANDBOX_NAME" -- bash -lc "cd /workspace && exec claude --model '${CLAUDE_MODEL}' ${CLAUDE_FLAGS}"
+  exec sbx run "$SANDBOX_NAME" -- bash -lc "cd '${WORKSPACE_HOST}' && exec claude --model '${CLAUDE_MODEL}' ${CLAUDE_FLAGS}"
 }
 
 cmd_reload_allowlist() {

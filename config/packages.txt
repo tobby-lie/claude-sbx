@@ -1,20 +1,20 @@
-# Tool belt installed inside the sandbox during `start`.
-# apt = system packages, pip = Python packages, npm = Node packages.
-# Custom URL installs (terraform, tflint, uv, shfmt) live in claude-sbx.sh
+# Minimal in-sandbox tool belt. Keep it tight: only what the AGENT needs
+# while implementing. Formatters/linters (ruff, shfmt, sqlfmt, tflint,
+# prettier) deliberately NOT here -- those run on host after the agent
+# is done, as part of the review/commit step.
+#
+# apt = system packages, pip = Python, npm = Node.
 
 [apt]
 make
 jq
-ripgrep
-unzip
 curl
 wget
+git
 python3
 python3-pip
-python3-venv
 
 [pip]
-sqlfmt
 
 [npm]
 lat.md
