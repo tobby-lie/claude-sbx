@@ -29,7 +29,3 @@
 # HOST_MEMORY_ENCODED="-Users-tobbylie-Documents-science-cloud"
 # GUEST_MEMORY_ENCODED="-workspace-science-cloud"
 
-# --- Vault symlink rewrite ---
-# If your host vault has a symlink like context/memory -> host-memory-path,
-# this rewrites it to point at the translated path inside the VM.
-# VAULT_MEMORY_SYMLINK_SOURCE="/home/agent/Documents/Obsidian/science-cloud/context/memory"

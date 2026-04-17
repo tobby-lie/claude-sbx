@@ -11,19 +11,9 @@ Run Claude Code inside a Docker [`sbx`](https://docs.docker.com/reference/cli/do
 ## How it works
 
 - `sbx create shell <workspace-dir>` creates a microVM with `<workspace-dir>` bind-mounted at the same path inside the VM
-- Agent edits land on host in real time via the bind-mount — **no GitHub auth needed inside the sandbox**. Host handles `git push` and `gh pr create` afterward using its existing auth
+- Agent edits in the workspace land on host in real time via the bind-mount — **no GitHub auth needed inside the sandbox**. Host owns `git push` / `gh pr create`
 - `sbx policy` applies the allowlist as L7 HTTP filtering
-- Default start is deliberately minimal: just Claude Code + a near-vanilla Ubuntu image. The agent installs what it needs (`apt`, `pip`, `npm`) inside the sandbox. Formatters and linters run on host after the session, not inside the VM
-
-## The narrow slice
-
-The sandbox captures **substance work** — writing code, running tests, iterating on logic. Anything that touches shared state happens on the host with your eyes on it:
-
-- `git commit` / `git push` / `gh pr create` → host
-- `make format` / `ruff format` / `prettier --write` → host
-- Approving changes → host
-
-When the agent stops, `./claude-sbx.sh wrap` prints the workspace state and any `SBX-REPORT.md` the agent left, so you pick up the handoff cleanly.
+- `start` seeds `~/.claude` + `~/.claude.json` into the sandbox so your CLAUDE.md, skills, agents, memory, and MCP config are there when Claude launches. Anything else the agent needs at run-time, it installs in-sandbox (`apt`, `pip`, `npm`)
 
 ## Prerequisites
 
@@ -63,19 +53,13 @@ git checkout -b tl/scp-1702-account-json-schema
 ./claude-sbx.sh start
 ```
 
-Applies egress policy, creates the sandbox, installs Claude Code (pinned to work around the `/login` paste bug), writes the non-secret env (`NO_PROXY`, `unset ANTHROPIC_API_KEY`) to `/etc/profile.d/claude-sbx.sh`. That's it.
+Applies egress policy, creates the sandbox, installs Claude Code (pinned to work around the `/login` paste bug), writes non-secret env (`NO_PROXY`, `unset ANTHROPIC_API_KEY`) to `/etc/profile.d/claude-sbx.sh`, and seeds your `~/.claude` + `~/.claude.json` (with a memory-path fixup and MCP trim). Claude is ready to work when this finishes.
 
-### Brief the agent
-
-Copy a brief from `briefs/` and paste it as the first message after `/effort max`:
+If you change `~/.claude` on host and want the sandbox to pick it up mid-run:
 
 ```bash
-./claude-sbx.sh run
-# first message:  /effort max
-# second message: <paste from briefs/handoff.md.example with SCOPE filled in>
+./claude-sbx.sh sync-config
 ```
-
-The brief tells the agent the rules for this run (no commits, no formatters, leave `SBX-REPORT.md` at the end).
 
 ### Work in it
 
@@ -87,37 +71,7 @@ The brief tells the agent the rules for this run (no commits, no formatters, lea
 ./claude-sbx.sh run
 ```
 
-Agent edits land in `~/work/<repo>` on host in real time.
-
-### Wrap the session (handoff to host)
-
-When the agent stops, ask the host for the state summary:
-
-```bash
-./claude-sbx.sh wrap
-```
-
-Prints, for every git repo under `$WORKSPACE_HOST`:
-
-- Current branch + any tracking base
-- `git status` (uncommitted changes)
-- Commits since base + diff stat
-- Contents of `SBX-REPORT.md` if the agent left one
-
-Use that as the input for your host-side pass: review, format, commit, push, PR.
-
-### Push the work from host
-
-```bash
-cd ~/work/<repo>
-# host-side: format, lint, review
-make format
-git diff
-git add -p
-git commit -m "..."
-git push
-gh pr create ...
-```
+Agent edits land in `$WORKSPACE_HOST` on host in real time via the bind-mount. `git push` / `gh pr create` happen from host afterward (the sandbox has no GitHub auth).
 
 ### When you're done
 
@@ -135,30 +89,21 @@ One domain per line in `config/allowlist.txt`, `#` for comments. **GitHub is int
 
 ## Commands
 
-| Command            | What it does                                             |
-| ------------------ | -------------------------------------------------------- |
-| `start`            | Create sandbox, install Claude Code, apply egress policy |
-| `stop`             | Destroy sandbox                                          |
-| `shell`            | Drop into bash inside the sandbox                        |
-| `run`              | Launch Claude Code inside the sandbox                    |
-| `wrap`             | Summarize workspace state for host-side follow-up        |
-| `reload-allowlist` | Re-apply `config/allowlist.txt` to `sbx policy`          |
-| `status`           | Show sandbox + policy state                              |
-
-Optional (run after `start` only when you need more than the minimal image):
-
-| Command         | What it does                                                 |
-| --------------- | ------------------------------------------------------------ |
-| `install-tools` | Install `terraform` + apt/pip/npm packages from packages.txt |
-| `sync-config`   | Copy `~/.claude` + `~/.claude.json` + vault into the sandbox |
+| Command            | What it does                                                          |
+| ------------------ | --------------------------------------------------------------------- |
+| `start`            | Provision Claude-ready sandbox (policy + VM + Claude Code + ~/.claude) |
+| `stop`             | Destroy sandbox                                                       |
+| `shell`            | Drop into bash inside the sandbox                                     |
+| `run`              | Launch Claude Code inside the sandbox                                 |
+| `sync-config`      | Re-copy `~/.claude` + `~/.claude.json` into the sandbox               |
+| `reload-allowlist` | Re-apply `config/allowlist.txt` to `sbx policy`                       |
+| `status`           | Show sandbox + policy state                                           |
 
 ## Layout
 
-- `config/config.sh` — defaults (VM name, workspace path, Claude Code version, model)
+- `config/config.sh` — defaults (VM name, workspace path, COPY_TARGETS, Claude Code version, model, MCP keep list)
 - `config/config.local.sh` — .gitignored overrides, takes precedence
 - `config/allowlist.txt` — egress allowlist
-- `config/packages.txt` — minimal apt/pip/npm list (agent installs more as needed)
-- `briefs/*.md` — agent brief templates (copy into the session as first message)
 
 ## Known limitations
 

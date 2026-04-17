@@ -18,11 +18,11 @@ WORKSPACE_HOST="${WORKSPACE_HOST:-$REAL_HOME/work}"
 
 # Host config to copy into the VM. One per line: "TAG:host_path:guest_path"
 # Copy-in, not bind-mount -- agent can mutate its copy, host originals untouched.
-# Set COPY_TARGETS to empty in config.local.sh to skip everything.
+# Default: just the Claude config. Set COPY_TARGETS=() in config.local.sh
+# for a vanilla sandbox, or append your own paths.
 COPY_TARGETS=(
   "CLAUDE_CONFIG:$REAL_HOME/.claude:/home/agent/.claude"
   "CLAUDE_JSON:$REAL_HOME/.claude.json:/home/agent/.claude.json"
-  "VAULT:$REAL_HOME/Documents/Obsidian/science-cloud:/home/agent/Documents/Obsidian/science-cloud"
 )
 
 # --- Claude Code version ---
@@ -48,14 +48,8 @@ MCP_KEEP=(notion)
 HOST_MEMORY_ENCODED="${HOST_MEMORY_ENCODED:-}"
 GUEST_MEMORY_ENCODED="${GUEST_MEMORY_ENCODED:-}"
 
-# --- Vault symlink target (inside VM) ---
-# If the vault has a context/memory symlink pointing at the host memory path,
-# we'll replace it with one pointing at the translated path.
-VAULT_MEMORY_SYMLINK_SOURCE="${VAULT_MEMORY_SYMLINK_SOURCE:-}"
-
-# --- Allowlist + packages ---
+# --- Allowlist ---
 ALLOWLIST_FILE="${REPO_ROOT}/config/allowlist.txt"
-PACKAGES_FILE="${REPO_ROOT}/config/packages.txt"
 
 # --- Local overrides (gitignored) ---
 if [ -f "${REPO_ROOT}/config/config.local.sh" ]; then
