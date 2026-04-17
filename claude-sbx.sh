@@ -158,6 +158,13 @@ install_persistent_env() {
 unset ANTHROPIC_API_KEY
 export NO_PROXY=\"localhost,127.0.0.1,::1,api.anthropic.com,auth.anthropic.com,claude.ai,statsig.anthropic.com,sentry.io\"
 export no_proxy=\$NO_PROXY
+
+# Override TERM if the host propagated a value the sandbox's terminfo
+# database doesn't know (Kitty, WezTerm, Alacritty direct modes, etc.).
+# xterm-256color is almost universally recognized and renders fine.
+if ! infocmp \"\${TERM:-}\" >/dev/null 2>&1; then
+  export TERM=xterm-256color
+fi
 EOF
 chmod +x /etc/profile.d/claude-sbx.sh"
 }
