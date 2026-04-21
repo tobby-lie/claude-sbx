@@ -16,6 +16,12 @@ Run Claude Code inside a Docker [`sbx`](https://docs.docker.com/reference/cli/do
 - `start` seeds `/home/agent/.claude` with just the paths listed in `CLAUDE_COPY_PATHS` (CLAUDE.md, skills, agents, commands, settings.json by default) so your own config + skills are there when Claude launches. Nothing else copies over — the sandbox agent starts clean otherwise
 - Anything the agent needs at run-time, it installs in-sandbox (`apt`, `pip`, `npm`)
 
+## Architecture
+
+![claude-sbx architecture](docs/architecture.png)
+
+`~/.claude` (selected paths only — see [What gets copied](#what-gets-copied-from-claude)) is copied into the VM as `/home/agent/.claude`. Your `~/work/` is bind-mounted at the same path inside. Anything the VM sends out is routed through `sbx proxy`, which enforces `config/allowlist.txt` — traffic to anything not listed is blocked. Host owns `git push` / `gh pr create`; the sandbox has no GitHub credentials.
+
 ## Prerequisites
 
 - Docker Desktop on macOS
