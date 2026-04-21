@@ -87,14 +87,19 @@ Agent edits land in `$WORKSPACE_HOST` on host in real time via the bind-mount. `
 By default, only the paths in `CLAUDE_COPY_PATHS`:
 
 - `CLAUDE.md`
-- `settings.json`
 - `skills/`
 - `agents/`
 - `commands/`
 
-Everything else (sessions, history, caches, plugins, MCP config, project memory) is left on host. The sandbox gets your behavior + skills, nothing else. Override the list in `config.local.sh` if you need more or less.
+Everything else is left on host — sessions, history, caches, plugins, MCP config, project memory, **and `settings.json`**.
 
-**About `settings.json`**: if yours has hooks that assume host paths (memory hooks, statusline setup, etc.), they'll error inside the sandbox. Either drop hooks from your host settings.json before start, or remove `settings.json` from `CLAUDE_COPY_PATHS`.
+**Why settings.json is excluded**: it commonly contains hooks, and any hook whose output is valid JSON (e.g. emitting `{"systemMessage": "..."}`) can be read by the sandboxed agent as a new instruction. A host Stop hook that fires inside the sandbox can cause an infinite stop-restart loop. Leaving settings.json out by default is safer. Your `permissions.*` rules don't matter inside the sandbox anyway — `--dangerously-skip-permissions` is set in `CLAUDE_FLAGS`.
+
+If you want settings.json inside the sandbox and you've verified it has no hooks (or you've stripped them), append it in `config.local.sh`:
+
+```bash
+CLAUDE_COPY_PATHS+=(settings.json)
+```
 
 ## Allowlist
 
