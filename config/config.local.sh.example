@@ -5,27 +5,14 @@
 # --- Where the workspace lives on host ---
 # WORKSPACE_HOST="$HOME/some-other-dir"
 
-# --- What gets copied into the sandbox ---
-# Format: "TAG:host_path:guest_path"
-# Append to COPY_TARGETS or replace entirely.
-# COPY_TARGETS+=(
-#   "MY_NOTES:$HOME/notes:/home/agent/notes"
-# )
+# --- What gets copied from ~/.claude into the sandbox ---
+# Paths relative to ~/.claude. Append to or replace the default list.
+# CLAUDE_COPY_PATHS+=(hooks)
+# CLAUDE_COPY_PATHS=(CLAUDE.md skills)
 
-# --- Which MCP servers to keep ---
-# MCP_KEEP=(notion my-custom-mcp)
+# --- Claude Code version ---
+# CLAUDE_CODE_VERSION="2.1.104"
 
 # --- Launch config ---
 # CLAUDE_MODEL="claude-sonnet-4-6"
 # CLAUDE_FLAGS="--dangerously-skip-permissions --no-telemetry"
-
-# --- Memory path translation ---
-# Only needed if you want auto-memory to work inside the VM.
-# Find your host-encoded path: `ls ~/.claude/projects/`
-# The guest-encoded path is derived from wherever the agent's cwd will be.
-# Example: if agent runs `claude` from /workspace/science-cloud inside the VM,
-# the guest encoded path is "-workspace-science-cloud".
-#
-# HOST_MEMORY_ENCODED="-Users-tobbylie-Documents-science-cloud"
-# GUEST_MEMORY_ENCODED="-workspace-science-cloud"
-

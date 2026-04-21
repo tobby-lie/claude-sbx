@@ -13,7 +13,8 @@ Run Claude Code inside a Docker [`sbx`](https://docs.docker.com/reference/cli/do
 - `sbx create shell <workspace-dir>` creates a microVM with `<workspace-dir>` bind-mounted at the same path inside the VM
 - Agent edits in the workspace land on host in real time via the bind-mount — **no GitHub auth needed inside the sandbox**. Host owns `git push` / `gh pr create`
 - `sbx policy` applies the allowlist as L7 HTTP filtering
-- `start` seeds `~/.claude` + `~/.claude.json` into the sandbox so your CLAUDE.md, skills, agents, memory, and MCP config are there when Claude launches. Anything else the agent needs at run-time, it installs in-sandbox (`apt`, `pip`, `npm`)
+- `start` seeds `/home/agent/.claude` with just the paths listed in `CLAUDE_COPY_PATHS` (CLAUDE.md, skills, agents, commands, settings.json by default) so your own config + skills are there when Claude launches. Nothing else copies over — the sandbox agent starts clean otherwise
+- Anything the agent needs at run-time, it installs in-sandbox (`apt`, `pip`, `npm`)
 
 ## Prerequisites
 
@@ -32,7 +33,7 @@ Run Claude Code inside a Docker [`sbx`](https://docs.docker.com/reference/cli/do
 git clone https://github.com/tobby-lie/claude-sbx ~/Documents/claude-sbx
 cd ~/Documents/claude-sbx
 cp config/config.local.sh.example config/config.local.sh  # optional overrides
-# edit config.local.sh if you want non-default paths or MCP set
+# edit config.local.sh if you want non-default paths or a different copy list
 ```
 
 ## Usage
@@ -42,9 +43,9 @@ cp config/config.local.sh.example config/config.local.sh  # optional overrides
 ```bash
 mkdir -p ~/work
 cd ~/work
-git clone https://github.com/manifoldai/science-cloud.git   # uses host GitHub auth
-cd science-cloud
-git checkout -b tl/scp-1702-account-json-schema
+git clone <your repo>   # uses host GitHub auth
+cd <your repo>
+git checkout -b my-feature-branch
 ```
 
 ### Boot the sandbox
@@ -53,9 +54,9 @@ git checkout -b tl/scp-1702-account-json-schema
 ./claude-sbx.sh start
 ```
 
-Applies egress policy, creates the sandbox, installs Claude Code (pinned to work around the `/login` paste bug), writes non-secret env (`NO_PROXY`, `unset ANTHROPIC_API_KEY`) to `/etc/profile.d/claude-sbx.sh`, and seeds your `~/.claude` + `~/.claude.json` (with a memory-path fixup and MCP trim). Claude is ready to work when this finishes.
+Applies egress policy, creates the sandbox, installs Claude Code (pinned via `npm pack` to work around the `/login` paste bug), writes non-secret env (`NO_PROXY`, `unset ANTHROPIC_API_KEY`) to `/etc/profile.d/claude-sbx.sh`, and seeds `/home/agent/.claude` from your host `CLAUDE_COPY_PATHS`. Claude is ready to work when this finishes.
 
-If you change `~/.claude` on host and want the sandbox to pick it up mid-run:
+If you change `~/.claude` on host and want the sandbox to pick it up:
 
 ```bash
 ./claude-sbx.sh sync-config
@@ -81,9 +82,23 @@ Agent edits land in `$WORKSPACE_HOST` on host in real time via the bind-mount. `
 ./claude-sbx.sh stop
 ```
 
+## What gets copied from ~/.claude
+
+By default, only the paths in `CLAUDE_COPY_PATHS`:
+
+- `CLAUDE.md`
+- `settings.json`
+- `skills/`
+- `agents/`
+- `commands/`
+
+Everything else (sessions, history, caches, plugins, MCP config, project memory) is left on host. The sandbox gets your behavior + skills, nothing else. Override the list in `config.local.sh` if you need more or less.
+
+**About `settings.json`**: if yours has hooks that assume host paths (memory hooks, statusline setup, etc.), they'll error inside the sandbox. Either drop hooks from your host settings.json before start, or remove `settings.json` from `CLAUDE_COPY_PATHS`.
+
 ## Allowlist
 
-One domain per line in `config/allowlist.txt`, `#` for comments. **GitHub is intentionally excluded** — host handles git remote ops. After editing:
+One domain per line in `config/allowlist.txt`, `#` for comments. After editing:
 
 ```bash
 ./claude-sbx.sh reload-allowlist
@@ -91,22 +106,23 @@ One domain per line in `config/allowlist.txt`, `#` for comments. **GitHub is int
 
 ## Commands
 
-| Command            | What it does                                                          |
-| ------------------ | --------------------------------------------------------------------- |
-| `start`            | Provision Claude-ready sandbox (policy + VM + Claude Code + ~/.claude) |
-| `stop`             | Destroy sandbox                                                       |
-| `shell`            | Drop into bash inside the sandbox (launch `claude` yourself)          |
-| `sync-config`      | Re-copy `~/.claude` + `~/.claude.json` into the sandbox               |
-| `reload-allowlist` | Re-apply `config/allowlist.txt` to `sbx policy`                       |
-| `status`           | Show sandbox + policy state                                           |
+| Command            | What it does                                                             |
+| ------------------ | ------------------------------------------------------------------------ |
+| `start`            | Provision Claude-ready sandbox (policy + VM + Claude Code + seed config) |
+| `stop`             | Destroy sandbox                                                          |
+| `shell`            | Drop into bash inside the sandbox (launch `claude` yourself)             |
+| `sync-config`      | Re-copy selected paths from `~/.claude` into the sandbox                 |
+| `reload-allowlist` | Re-apply `config/allowlist.txt` to `sbx policy`                          |
+| `status`           | Show sandbox + policy state                                              |
 
 ## Layout
 
-- `config/config.sh` — defaults (VM name, workspace path, COPY_TARGETS, Claude Code version, model, MCP keep list)
+- `config/config.sh` — defaults (VM name, workspace path, `CLAUDE_COPY_PATHS`, Claude Code version, model)
 - `config/config.local.sh` — .gitignored overrides, takes precedence
 - `config/allowlist.txt` — egress allowlist
 
 ## Known limitations
 
-- `sbx` bind-mounts one directory at VM create time (the `<path>` arg) and has no `cp` subcommand. The orchestrator uses a `.claude-sbx-staging/` dir inside the workspace to get files into the VM (since it's visible at the same path on both sides).
+- `sbx` bind-mounts one directory at VM create time (the `<path>` arg) and has no `cp` subcommand. The orchestrator uses a `.claude-sbx-staging/` dir inside the workspace to get files into the VM (same path visible on both sides). Cleaned up after each `start` / `sync-config`.
 - `CLAUDE_CODE_VERSION` defaults to `latest` (resolved at install time). Pin in `config.local.sh` if you hit the `/login` paste bug or want reproducibility. See [anthropics/claude-code#47669](https://github.com/anthropics/claude-code/issues/47669).
+- Anything Claude writes to its in-sandbox `~/.claude` is thrown away on `stop` — it's copy-in, not bind-mounted. If you need persistent memory across sessions, this tool isn't it today.
