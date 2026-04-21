@@ -1,21 +1,17 @@
 # claude-sbx egress allowlist
 # One domain per line. # for comments.
-# Port is optional -- no port suffix = any port allowed (needed for apt on :80).
-#
-# GitHub is intentionally NOT here: the sandbox works against a bind-mounted
-# local clone, and git push + PR creation happen from host.
+# No port suffix means any port allowed (needed for apt on :80).
 #
 # After editing, apply with: ./claude-sbx.sh reload-allowlist
 
-# Ubuntu + Docker apt repos (needed for `apt-get update` during bootstrap)
+# Ubuntu + Docker apt repos (for apt-get in the sandbox)
 ports.ubuntu.com
 archive.ubuntu.com
 security.ubuntu.com
 download.docker.com
 
-# GitHub for bootstrap installs (tflint, shfmt release binaries, install scripts).
-# NOTE: the sandbox has no git credentials so it can't push -- host still
-# handles git push + PR creation. These domains are just for read/install.
+# GitHub for read-only installs (release binaries, install scripts).
+# The sandbox has no git credentials -- host still handles git push + PR creation.
 github.com
 api.github.com
 raw.githubusercontent.com
@@ -28,7 +24,7 @@ claude.com
 statsig.anthropic.com
 sentry.io
 
-# Terraform
+# Terraform (remove if not doing TF work)
 registry.terraform.io
 releases.hashicorp.com
 
@@ -38,7 +34,3 @@ files.pythonhosted.org
 
 # npm packages
 registry.npmjs.org
-
-# HTTP MCPs kept for implementation context
-mcp.notion.com
-mcp.atlassian.com
