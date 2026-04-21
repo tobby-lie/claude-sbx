@@ -23,7 +23,6 @@ WORKSPACE_HOST="${WORKSPACE_HOST:-$REAL_HOME/work}"
 # Ephemeral state (sessions, history, caches) is intentionally excluded.
 CLAUDE_COPY_PATHS=(
   CLAUDE.md
-  settings.json
   skills
   agents
   commands
