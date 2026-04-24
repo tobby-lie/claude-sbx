@@ -1,21 +1,7 @@
 # claude-sbx egress allowlist
 # One domain per line. # for comments.
-# No port suffix means any port allowed (needed for apt on :80).
 #
 # After editing, apply with: ./claude-sbx.sh reload-allowlist
-
-# Ubuntu + Docker apt repos (for apt-get in the sandbox)
-ports.ubuntu.com
-archive.ubuntu.com
-security.ubuntu.com
-download.docker.com
-
-# GitHub for read-only installs (release binaries, install scripts).
-# The sandbox has no git credentials -- host still handles git push + PR creation.
-github.com
-api.github.com
-raw.githubusercontent.com
-objects.githubusercontent.com
 
 # Anthropic / Claude Code core
 api.anthropic.com
@@ -23,14 +9,3 @@ platform.claude.com
 claude.com
 statsig.anthropic.com
 sentry.io
-
-# Terraform (remove if not doing TF work)
-registry.terraform.io
-releases.hashicorp.com
-
-# Python packages
-pypi.org
-files.pythonhosted.org
-
-# npm packages
-registry.npmjs.org

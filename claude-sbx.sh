@@ -67,9 +67,27 @@ apply_policy() {
   # repeat runs -- safe to ignore; we only need deny-all to be the baseline.
   # NOTE: we intentionally do NOT run `sbx policy reset --force` here -- it
   # restarts the daemon and unsets the default, then every sbx command hangs
-  # on an interactive TUI. Reset manually + re-pick Locked Down if you need
-  # to wipe stale rules.
+  # on an interactive TUI.
   sbx policy set-default deny-all 2>/dev/null || true
+
+  # Reload semantics: drop existing local network-allow rules so the policy
+  # reflects the file exactly. Without this, reload-allowlist would only
+  # append -- stale rules from earlier runs (or ad-hoc additions) would
+  # stay active and quietly widen the allowlist.
+  # `sbx policy ls` NAME column is "local:<uuid>"; `sbx policy rm network --id`
+  # wants the bare uuid.
+  local stale_names
+  stale_names="$(sbx policy ls 2>/dev/null | awk '$2 == "network" && $3 == "local" && $4 == "allow" {print $1}' || true)"
+  if [ -n "$stale_names" ]; then
+    local count
+    count=$(echo "$stale_names" | wc -l | tr -d ' ')
+    log "clearing ${count} existing network rule(s)..."
+    while IFS= read -r name; do
+      [ -z "$name" ] && continue
+      local id="${name#local:}"
+      sbx policy rm network --id "$id" >/dev/null || warn "failed to remove rule $id"
+    done <<< "$stale_names"
+  fi
 
   local domains=()
   while IFS= read -r line; do
