@@ -14,7 +14,7 @@ Run Claude Code inside a Docker [`sbx`](https://docs.docker.com/reference/cli/do
 - Agent edits in the workspace land on host in real time via the bind-mount — **no GitHub auth needed inside the sandbox**. Host owns `git push` / `gh pr create`
 - `sbx policy` applies the allowlist as L7 HTTP filtering
 - `start` seeds `/home/agent/.claude` with just the paths listed in `CLAUDE_COPY_PATHS` (CLAUDE.md, skills, agents, commands, settings.json by default) so your own config + skills are there when Claude launches. Nothing else copies over — the sandbox agent starts clean otherwise
-- Anything the agent needs at run-time, it installs in-sandbox (`apt`, `pip`, `npm`)
+- The default allowlist is minimal (Anthropic API + telemetry). Add what you need (`apt`, `pip`, `npm`, `github.com`, etc.) to `config/allowlist.txt` per workflow, then `./claude-sbx.sh reload-allowlist`
 
 ## Architecture
 
