@@ -134,9 +134,27 @@ install_claude_code() {
     (cd "$RUNTIME_DIR" && npm pack "@anthropic-ai/claude-code@${version}" >/dev/null)
   fi
 
-  log "installing claude-code@${version} in sandbox..."
   local guest_tgz
   guest_tgz=$(_stage_file "$tarball")
+
+  # Temporarily allow registry.npmjs.org for install-time only. Claude Code
+  # ships platform-native binaries as optional npm deps, so the install path
+  # has to reach the registry even with a local main-package tarball. Rule
+  # is revoked at the end so runtime policy stays tight. Trap covers Ctrl-C
+  # and unexpected-exit paths.
+  log "temporarily allowing registry.npmjs.org for install..."
+  local npm_rule_output npm_rule_id
+  npm_rule_output="$(sbx policy allow network registry.npmjs.org 2>&1)"
+  npm_rule_id="$(echo "$npm_rule_output" | awk '/Policy added:/ {print $3}')"
+  if [ -z "$npm_rule_id" ]; then
+    echo "$npm_rule_output" >&2
+    die "couldn't capture npm rule id; refusing to install without a clean revoke path"
+  fi
+  # shellcheck disable=SC2064
+  trap "sbx policy rm network --id '${npm_rule_id}' >/dev/null 2>&1 || true" EXIT INT TERM
+
+  log "installing claude-code@${version} in sandbox..."
+  local install_exit=0
   sbx exec -u root "$SANDBOX_NAME" -- bash -lc "
     set -e
     npm install -g '${guest_tgz}'
@@ -144,7 +162,15 @@ install_claude_code() {
     ln -sf /usr/local/share/npm-global/bin/claude /home/agent/.local/bin/claude 2>/dev/null || true
     chown -h agent:agent /home/agent/.local/bin/claude 2>/dev/null || true
     claude --version
-  "
+  " || install_exit=$?
+
+  trap - EXIT INT TERM
+  log "revoking temporary npm rule..."
+  sbx policy rm network --id "$npm_rule_id" >/dev/null || warn "failed to revoke temp npm rule ${npm_rule_id}"
+
+  if [ "$install_exit" -ne 0 ]; then
+    die "claude-code install failed (exit ${install_exit})"
+  fi
 }
 
 #############################################
